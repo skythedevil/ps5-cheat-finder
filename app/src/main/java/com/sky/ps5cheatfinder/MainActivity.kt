@@ -564,7 +564,7 @@ fun AppScreen() {
 
         // 7. AI help (optional, bring your own provider key).
         Spacer(Modifier.height(12.dp))
-        Text("7. AI help (optional)", style = MaterialTheme.typography.titleMedium)
+        Text("7. AI Engineer (live scan-aware assistant)", style = MaterialTheme.typography.titleMedium)
         Button(onClick = {
             val nextIndex = (aiIndex + 1) % aiTypes.size
             val nextType = aiTypes[nextIndex]
@@ -607,16 +607,43 @@ fun AppScreen() {
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (aiTesting) "Testing OpenRouter key…" else "Test OpenRouter API key") }
         }
-        OutlinedTextField(aiQuestion, { aiQuestion = it }, label = { Text("What are you trying to do?") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(aiQuestion, { aiQuestion = it }, label = { Text("Describe the cheat you want (e.g. Infinite Health)") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = {
             if (aiKey.isBlank()) { logText += "Enter an API key first.\n"; return@Button }
             if (aiQuestion.isBlank()) { logText += "Describe what you want to do first.\n"; return@Button }
             val settings = AiSettings(aiType, aiKey.trim(), aiModel.trim(), aiBaseUrl.trim())
-            val prompt = "This is for an offline single-player PS5 game cheat tool. " +
-                "The user wants to: $aiQuestion. " +
-                "Progress so far:\n$logText\n" +
-                "Suggest the number to search for, what to change in game, and which next-scan type to use " +
-                "(exact, bigger, smaller, increased, decreased, changed, unchanged). Answer in short numbered steps."
+            val candidateSummary = scanner?.candidates?.take(30)?.joinToString("\\n") { candidate ->
+                "address=0x${candidate.address.toString(16)}, baseline=${type.toText(candidate.lastBytes)}, current=${type.toText(candidate.currentBytes)}"
+            } ?: "No active scan candidates."
+            val prompt = """
+You are AI Cheat Engineer inside PS5 Cheat Finder, an offline single-player game research tool.
+The user's goal: $aiQuestion
+
+LIVE SESSION CONTEXT
+Game/process metadata: $gameInfo
+Connection: $status
+PID: ${pid ?: "not found"}
+Value type: ${type.label}
+Compare mode selected in app: ${mode.label}
+Candidate count: $count
+Latest scan status: $scanMessage
+Visible candidates (maximum 30):
+$candidateSummary
+
+Recent app log:
+${logText.takeLast(7000)}
+
+OPERATING RULES
+- Treat scanner output as evidence, not proof. Never invent addresses, values, offsets, bytes, or successful results.
+- Ask exactly ONE short question at a time when you need an in-game observation. Prefer asking the user to perform one simple action and report the displayed result.
+- For numeric stats, explain a cautious scan sequence: exact first scan, then ask the user to change the stat and choose the appropriate comparison (increased/decreased/changed/unchanged or exact).
+- When a value is not visible or is a game mechanic such as double jump, explain that a simple numeric scan may not identify the controlling logic. Suggest research or additional evidence instead of pretending it is solved.
+- Interpret the live candidate list. If there are many candidates, recommend one next observation that will narrow them. If there are few, explain what additional validation is needed.
+- Do not recommend writing/freezing every candidate. Do not call a candidate a verified cheat until the user has tested it and reported the result.
+- Never claim to have executed a scan, written memory, tested a patch, or exported a cheat unless the app log confirms it.
+- Keep the reply concise, conversational, and in the user's language (Hindi/Hinglish when the user writes that way).
+- End with one clear next action for the user. Do not provide a long generic tutorial.
+""".trimIndent()
             logText += "Asking ${aiType.label}...\n"
             scope.launch {
                 val reply = withContext(Dispatchers.IO) { AiClient().ask(settings, prompt) }
